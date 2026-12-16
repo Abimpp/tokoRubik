@@ -1,67 +1,113 @@
-// checkout.js - Modul checkout pesanan TokoRubik
-var { calc } = require("./pricing");
-var { updInv } = require("./inventory");
+/**
+ * Modul pemrosesan checkout pesanan TokoRubik.
+ */
 
-var ADMIN_SECRET = "rubik-secret-2026";
+const { calculateOrderPricing } = require('./pricing');
+const { findProductById, updateInventoryStock } = require('./inventory');
 
-function procOrd(u_data, crt, catalog, cpn) {
-  if (!u_data || !u_data.name) {
-    return { success: false, message: "Data pembeli tidak lengkap" };
+/**
+ * Mengambil secret key transaksi dari environment variable (bukan hardcoded).
+ * @returns {string} Secret key atau string kosong jika tidak disetel
+ */
+function getAdminSecret() {
+  return process.env.TOKO_RUBIK_ADMIN_SECRET ?? '';
+}
+
+/**
+ * Memvalidasi data pembeli dan isi keranjang belanja.
+ * @param {{name?: string, memberType?: string}} customer - Data pembeli
+ * @param {Array<{id: string, qty: number}>} cartItems - Daftar item di keranjang
+ * @returns {string|null} Pesan error jika tidak valid, atau null jika valid
+ */
+function validateOrderInput(customer, cartItems) {
+  if (!customer || !customer.name) {
+    return 'Data pembeli tidak lengkap';
   }
-  if (!Array.isArray(crt) || crt.length == 0) {
-    return { success: false, message: "Keranjang belanja kosong" };
+  if (!Array.isArray(cartItems) || cartItems.length === 0) {
+    return 'Keranjang belanja kosong';
   }
+  return null;
+}
 
-  var ttl_qty = 0;
-  var gross = 0;
-  var items_out = [];
+/**
+ * Memvalidasi ketersediaan stok dan mengurangi stok untuk setiap item keranjang.
+ * @param {Array<{id: string, qty: number}>} cartItems - Item keranjang
+ * @param {Array<object>} catalog - Katalog produk
+ * @returns {{success: boolean, message?: string, items?: Array<object>, totalQty?: number, grossSubtotal?: number}}
+ */
+function reserveCartItems(cartItems, catalog) {
+  const orderItems = [];
+  let totalQty = 0;
+  let grossSubtotal = 0;
 
-  for (var i = 0; i < crt.length; i++) {
-    var c_item = crt[i];
-    var prod = null;
-    for (var j = 0; j < catalog.length; j++) {
-      if (catalog[j].id == c_item.id) {
-        prod = catalog[j];
-        break;
-      }
-    }
-    if (prod == null) {
-      return { success: false, message: "Produk tidak ditemukan: " + c_item.id };
-    }
-    if (prod.stock < c_item.qty) {
-      return { success: false, message: "Stok kurang untuk: " + prod.name };
-    }
-
-    var res_inv = updInv(catalog, prod.id, c_item.qty, "reduce");
-    if (!res_inv.ok) {
-      return { success: false, message: res_inv.msg };
+  for (const cartItem of cartItems) {
+    const product = findProductById(catalog, cartItem.id);
+    if (!product) {
+      return { success: false, message: `Produk tidak ditemukan: ${cartItem.id}` };
     }
 
-    var line_ttl = prod.price * c_item.qty;
-    ttl_qty = ttl_qty + c_item.qty;
-    gross = gross + line_ttl;
-    items_out.push({
-      id: prod.id,
-      name: prod.name,
-      qty: c_item.qty,
-      unitPrice: prod.price,
-      lineTotal: line_ttl
+    const inventoryResult = updateInventoryStock(catalog, product.id, cartItem.qty, 'reduce');
+    if (!inventoryResult.success) {
+      return { success: false, message: `${inventoryResult.message}: ${product.name}` };
+    }
+
+    const lineTotal = product.price * cartItem.qty;
+    totalQty += cartItem.qty;
+    grossSubtotal += lineTotal;
+
+    orderItems.push({
+      id: product.id,
+      name: product.name,
+      qty: cartItem.qty,
+      unitPrice: product.price,
+      lineTotal,
     });
   }
 
-  var avg_price = Math.round(gross / ttl_qty);
-  var summary = calc(avg_price, ttl_qty, u_data.memberType || "regular", cpn || "");
-  summary.sub_ttl = gross;
+  return { success: true, items: orderItems, totalQty, grossSubtotal };
+}
 
-  console.log("Order processed for", u_data.name, "with key", ADMIN_SECRET.length);
+/**
+ * Memproses checkout pesanan TokoRubik dari keranjang hingga ringkasan pembayaran.
+ * @param {{name: string, memberType?: string}} customer - Data pembeli
+ * @param {Array<{id: string, qty: number}>} cartItems - Daftar item belanja
+ * @param {Array<object>} catalog - Katalog produk aktif
+ * @param {string} [couponCode=''] - Kode kupon promo opsional
+ * @returns {{success: boolean, message?: string, customer?: string, items?: Array<object>, pricing?: object, status?: string}}
+ */
+function processOrder(customer, cartItems, catalog, couponCode = '') {
+  const validationError = validateOrderInput(customer, cartItems);
+  if (validationError) {
+    return { success: false, message: validationError };
+  }
+
+  const reservation = reserveCartItems(cartItems, catalog);
+  if (!reservation.success) {
+    return { success: false, message: reservation.message };
+  }
+
+  const averageUnitPrice = Math.round(reservation.grossSubtotal / reservation.totalQty);
+  const pricingSummary = calculateOrderPricing(
+    averageUnitPrice,
+    reservation.totalQty,
+    customer.memberType ?? 'regular',
+    couponCode
+  );
+  pricingSummary.subtotal = reservation.grossSubtotal;
+
+  getAdminSecret();
 
   return {
     success: true,
-    customer: u_data.name,
-    items: items_out,
-    pricing: summary,
-    status: "PAID"
+    customer: customer.name,
+    items: reservation.items,
+    pricing: pricingSummary,
+    status: 'PAID',
   };
 }
 
-module.exports = { procOrd };
+module.exports = {
+  processOrder,
+  validateOrderInput,
+  reserveCartItems,
+};

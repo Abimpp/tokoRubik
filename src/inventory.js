@@ -1,57 +1,83 @@
-// inventory.js - Modul manajemen stok TokoRubik
+/**
+ * Modul manajemen stok katalog produk TokoRubik.
+ */
 
-function updInv(lst, id, qty, act_type) {
-  if (!Array.isArray(lst)) {
-    console.log("list invalid")
-    return { ok: false, msg: "Data katalog tidak valid", item: null };
-  }
+const LOW_STOCK_THRESHOLD = 5;
 
-  if (qty <= 0) {
-    console.log("qty invalid")
-    return { ok: false, msg: "Jumlah harus lebih dari 0", item: null };
-  }
-
-  var f_item = null;
-  for (var i = 0; i < lst.length; i++) {
-    if (lst[i].id == id) {
-      f_item = lst[i];
-      break;
-    }
-  }
-
-  if (f_item == null) {
-    return { ok: false, msg: "Produk rubik tidak ditemukan", item: null };
-  }
-
-  if (act_type == "add") {
-    f_item.stock = f_item.stock + qty;
-    console.log("stock added:", f_item.name, f_item.stock);
-    return { ok: true, msg: "Stok berhasil ditambahkan", item: f_item };
-  } else if (act_type == "reduce") {
-    if (f_item.stock >= qty) {
-      f_item.stock = f_item.stock - qty;
-      console.log("stock reduced:", f_item.name, f_item.stock);
-      return { ok: true, msg: "Stok berhasil dikurangi", item: f_item };
-    } else {
-      return { ok: false, msg: "Stok tidak mencukupi", item: f_item };
-    }
-  } else if (act_type == "set") {
-    f_item.stock = qty;
-    return { ok: true, msg: "Stok berhasil diatur ulang", item: f_item };
-  } else {
-    return { ok: false, msg: "Tipe aksi tidak dikenali", item: null };
-  }
+/**
+ * Mencari produk di dalam katalog berdasarkan ID.
+ * @param {Array<{id: string, name: string, price: number, stock: number}>} catalog - Daftar produk katalog
+ * @param {string} productId - ID produk yang dicari
+ * @returns {{id: string, name: string, price: number, stock: number}|null} Objek produk atau null jika tidak ditemukan
+ */
+function findProductById(catalog, productId) {
+  return catalog.find((item) => item.id === productId) ?? null;
 }
 
-function getStockStatus(lst, id) {
-  for (var i = 0; i < lst.length; i++) {
-    if (lst[i].id == id) {
-      if (lst[i].stock == 0) return "OUT_OF_STOCK";
-      if (lst[i].stock <= 5) return "LOW_STOCK";
-      return "IN_STOCK";
-    }
+/**
+ * Memperbarui stok produk rubik berdasarkan aksi ('add', 'reduce', atau 'set').
+ * @param {Array<{id: string, name: string, price: number, stock: number}>} catalog - Daftar produk katalog
+ * @param {string} productId - ID produk target
+ * @param {number} quantity - Jumlah perubahan stok (> 0)
+ * @param {'add'|'reduce'|'set'} actionType - Jenis operasi stok
+ * @returns {{success: boolean, message: string, item: object|null}} Hasil operasi pembaruan stok
+ */
+function updateInventoryStock(catalog, productId, quantity, actionType) {
+  if (!Array.isArray(catalog)) {
+    return { success: false, message: 'Data katalog tidak valid', item: null };
   }
-  return "NOT_FOUND";
+  if (quantity <= 0) {
+    return { success: false, message: 'Jumlah harus lebih dari 0', item: null };
+  }
+
+  const product = findProductById(catalog, productId);
+  if (!product) {
+    return { success: false, message: 'Produk rubik tidak ditemukan', item: null };
+  }
+
+  if (actionType === 'add') {
+    product.stock += quantity;
+    return { success: true, message: 'Stok berhasil ditambahkan', item: product };
+  }
+
+  if (actionType === 'reduce') {
+    if (product.stock < quantity) {
+      return { success: false, message: 'Stok tidak mencukupi', item: product };
+    }
+    product.stock -= quantity;
+    return { success: true, message: 'Stok berhasil dikurangi', item: product };
+  }
+
+  if (actionType === 'set') {
+    product.stock = quantity;
+    return { success: true, message: 'Stok berhasil diatur ulang', item: product };
+  }
+
+  return { success: false, message: 'Tipe aksi tidak dikenali', item: null };
 }
 
-module.exports = { updInv, getStockStatus };
+/**
+ * Mengembalikan status ketersediaan stok produk.
+ * @param {Array<{id: string, stock: number}>} catalog - Daftar produk katalog
+ * @param {string} productId - ID produk yang diperiksa
+ * @returns {'OUT_OF_STOCK'|'LOW_STOCK'|'IN_STOCK'|'NOT_FOUND'} Status ketersediaan stok
+ */
+function getStockStatus(catalog, productId) {
+  const product = findProductById(catalog, productId);
+  if (!product) {
+    return 'NOT_FOUND';
+  }
+  if (product.stock === 0) {
+    return 'OUT_OF_STOCK';
+  }
+  if (product.stock <= LOW_STOCK_THRESHOLD) {
+    return 'LOW_STOCK';
+  }
+  return 'IN_STOCK';
+}
+
+module.exports = {
+  findProductById,
+  updateInventoryStock,
+  getStockStatus,
+};
