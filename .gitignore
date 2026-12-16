@@ -1,0 +1,6 @@
+node_modules/
+before-eslint.txt
+before-prettier.txt
+after-eslint.txt
+after-prettier.txt
+.env

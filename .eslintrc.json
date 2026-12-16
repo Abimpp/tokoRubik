@@ -1,0 +1,18 @@
+{
+  "env": {
+    "node": true,
+    "es2022": true
+  },
+  "extends": ["eslint:recommended"],
+  "parserOptions": {
+    "ecmaVersion": 2022
+  },
+  "rules": {
+    "camelcase": "error",
+    "no-console": "warn",
+    "max-lines-per-function": ["warn", 50],
+    "no-unused-vars": "error",
+    "no-var": "error",
+    "eqeqeq": "error"
+  }
+}
